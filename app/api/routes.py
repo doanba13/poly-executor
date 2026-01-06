@@ -1,23 +1,14 @@
-from fastapi import FastAPI, Depends, HTTPException
-from contextlib import asynccontextmanager
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from database import init_db, get_db
-from schemas import PlaceTradeRequest, TradeResponse
-from service import TradeExecutor
-from config import settings
+from app.core.database import get_db
+from app.schemas.trade import PlaceTradeRequest, TradeResponse
+from app.services.trade_executor import TradeExecutor
+from app.core.config import settings
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    # Startup
-    await init_db()
-    yield
-    # Shutdown
-    pass
+router = APIRouter()
 
-app = FastAPI(lifespan=lifespan)
-
-@app.post("/place_trade", response_model=TradeResponse)
+@router.post("/place_trade", response_model=TradeResponse)
 async def place_trade(req: PlaceTradeRequest, db: AsyncSession = Depends(get_db)):
     try:
         executor = TradeExecutor(db)
@@ -40,14 +31,8 @@ async def place_trade(req: PlaceTradeRequest, db: AsyncSession = Depends(get_db)
         
         return result
     except Exception as e:
-        # Catch-all strictly required by UR Item 9
-        # But we also returned structured errors from executor. 
-        # If executor raises, we catch here.
-        # Ideally, we should log this and perhaps persist if not already persisted.
-        # For simplicity, we assume executor handles most logic errors.
-        # Unexpected crashes:
         raise HTTPException(status_code=500, detail=str(e))
 
-@app.get("/health")
+@router.get("/health")
 async def health():
     return {"status": "ok", "paper_trade": settings.PAPER_TRADE}
