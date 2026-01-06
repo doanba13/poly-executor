@@ -74,13 +74,13 @@ class TradeExecutor:
 
     async def execute_sell(self, title: str, token_id: str, token_side: str, price: float):
         # 1. Check Position
-        stmt_buys = select(Trade.size, Trade.price).where(
+        stmt_buys = select(Trade.size).where(
             Trade.token_id == token_id,
             Trade.action == "BUY",
             Trade.status.in_(["PLACED", "SIMULATED"])
         )
         buys = await self.db.execute(stmt_buys)
-        total_bought_shares = sum([r.size / r.price for r in buys.all() if r.price > 0]) # approx
+        total_bought_shares = sum([r.size for r in buys.all()])
 
         stmt_sells = select(Trade.size).where(
             Trade.token_id == token_id,
