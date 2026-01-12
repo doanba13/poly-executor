@@ -1,3 +1,4 @@
+from clob_types import MarketOrderArgs
 from datetime import datetime
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -32,8 +33,17 @@ class TradeExecutor:
             Trade.action == "BUY",
             Trade.status.in_(["PLACED", "SIMULATED"]) 
         )
-        result = await self.db.execute(stmt)
-        total_spent = result.scalar() or 0.0
+        result_spend = await self.db.execute(stmt)
+
+        stmt_position = select(func.sum(Trade.size)).where(
+            Trade.token_id == token_id,
+            Trade.action == "SELL",
+            Trade.status.in_(["PLACED", "SIMULATED"]) 
+        )
+
+        result_position = await self.db.execute(stmt_position)
+
+        total_spent = (result_spend.scalar() or 0.0) - (result_position.scalar() or 0.0)
 
         if total_spent >= LIMIT_SPEND:
             await self._record_trade(title, token_id, "BUY", token_side, price, 0, "SKIPPED_LIMIT_REACHED")
@@ -52,14 +62,11 @@ class TradeExecutor:
             try:
                 await self._get_api_creds()
                 # Place Market Order
-                resp = await self.client.create_and_post_market_order(
-                    OrderArgs(
-                        token_id=token_id,
-                        amount=trade_size,
-                        side=BUY,
-                        price=price 
-                    )
-                )
+                order = MarketOrderArgs(token_id=token_id, amount=trade_size, side=BUY, order_type=OrderType.FOK)
+
+                signed = await self.client.create_market_order(order)
+                resp = await self.client.post_order(signed, OrderType.FOK)
+
                 status = "PLACED"
                 tx_hash = resp.get("transactionHash") or resp.get("orderID") 
                 details = "Trade placed successfully"
@@ -108,14 +115,10 @@ class TradeExecutor:
             try:
                 await self._get_api_creds()
                 # Place Market Order
-                resp = await self.client.create_and_post_market_order(
-                    OrderArgs(
-                        token_id=token_id,
-                        amount=net_shares,
-                        side=SELL,
-                        price=0 
-                    )
-                )
+                order = MarketOrderArgs(token_id=token_id, amount=net_shares, side=SELL, order_type=OrderType.FOK)
+
+                signed = await self.client.create_market_order(order)
+                resp = await self.client.post_order(signed, OrderType.FOK)
                 status = "PLACED"
                 tx_hash = resp.get("transactionHash") or resp.get("orderID")
                 details = f"Sold {net_shares:.4f} shares"
